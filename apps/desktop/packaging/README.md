@@ -15,6 +15,7 @@ Build Desktop installers locally or through Windows or macOS Actions, choose dep
 - [Choose a build path](#choose-a-build)
 - [Release versions](#release-versions)
 - [Configuration and local builds](#configuration-and-local-builds)
+- [Linux Mint DEB](#linux-mint-deb)
 - [Windows Actions packaging](#windows-actions)
 - [macOS self-hosted packaging](#macos-actions)
 - [Unsigned Windows test installer](#unsigned-windows-test-installer)
@@ -97,11 +98,24 @@ pnpm run package:desktop:mac:x64
 pnpm run package:desktop:win:x64
 ```
 
-The macOS arm64 command requires Apple Silicon. The macOS x64 command runs on Intel macOS or Apple Silicon with Rosetta. The Windows x64 command requires Windows x64. Linux is not a supported Desktop release target.
+The macOS arm64 command requires Apple Silicon. The macOS x64 command runs on Intel macOS or Apple Silicon with Rosetta. The Windows x64 command requires Windows x64.
 
 Both release and local unsigned macOS DMGs use LZMA compression (`dmg.format: 'ULMO'`) in [the electron-builder configuration](../scripts/electron-builder-config.mjs). A [build-time patch](../../../patches/app-builder-lib@26.17.0.patch) adds this format to the pinned builder's validation and TypeScript declarations.
 
 Each target owns its packed package inputs, prepared runtime, package set, dsh tree, pnpm preparation state, unpacked application, update metadata, and final artifacts under `apps/desktop/.desktop-build/targets/<target>/`. The Electron archive cache remains shared under `.desktop-build/downloads` because every archive name includes its version, platform, and architecture and is verified before extraction. A target build never consumes another target's mutable preparation state.
+
+<a id="linux-mint-deb"></a>
+
+## Linux Mint DEB
+
+Run the following commands from the repository root on Linux x64. Building requires the repository's Node.js version with Node-API headers, pnpm, a C/C++ build toolchain, Python 3, and network access.
+
+```sh
+pnpm install --frozen-lockfile
+pnpm run package:desktop:linux:x64
+```
+
+The unsigned `.deb` is written to `apps/desktop/.desktop-build/targets/linux-x64/unsigned-artifacts/`. Install it with `sudo apt install ./path/to/package.deb` to resolve dependencies, then open **DeepSeek Harness** from the application menu or run `deepseek-harness`. This local target does not read release credentials or participate in official publishing or in-app auto-updates.
 
 <a id="windows-actions"></a>
 

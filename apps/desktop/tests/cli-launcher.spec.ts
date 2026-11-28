@@ -8,7 +8,7 @@ import { dirname, join, relative } from 'node:path'
 import { expect, it, onTestFinished } from 'vitest'
 import { prepareDesktopCli } from '../scripts/prepare-cli.ts'
 
-function fixture() {
+function fixture(platform: 'darwin' | 'linux' | 'win32') {
   const root = realpathSync(mkdtempSync(join(tmpdir(), 'dsh-cli-launcher-')))
   const children: ChildProcessWithoutNullStreams[] = []
   const exits: Promise<unknown>[] = []
@@ -20,11 +20,11 @@ function fixture() {
     await rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 })
   })
   const application = join(root, 'Application 中文 with spaces.app')
-  const platform = process.platform === 'win32' ? 'win32' : 'darwin'
   const resources = join(application, ...platform === 'darwin' ? ['Contents', 'Resources'] : ['resources'])
   const cli = join(resources, 'runtime', 'cli')
   prepareDesktopCli(cli, platform)
-  const electron = join(application, ...platform === 'darwin' ? ['Contents', 'MacOS', 'DeepSeek Harness'] : ['DeepSeek Harness.exe'])
+  const electron = join(application, ...platform === 'darwin' ? ['Contents', 'MacOS', 'DeepSeek Harness']
+    : [platform === 'win32' ? 'DeepSeek Harness.exe' : 'deepseek-harness'])
   mkdirSync(dirname(electron), { recursive: true })
   if (platform === 'win32') copyFileSync(process.execPath, electron)
   else symlinkSync(process.execPath, electron)
@@ -63,7 +63,7 @@ function fixture() {
 }
 
 it('preserves common arguments, cwd, environment, binary input, stderr and exit status', async () => {
-  const f = fixture()
+  const f = fixture(process.platform === 'win32' ? 'win32' : process.platform === 'darwin' ? 'darwin' : 'linux')
   const args = ['plugin', '--profile', 'desktop', 'hello world', '中文 🚀', '']
   const run = f.start(args)
   const input = Buffer.from([0, 1, 10, 255])
@@ -73,8 +73,8 @@ it('preserves common arguments, cwd, environment, binary input, stderr and exit 
   expect(run.stderr()).toBe('separate stderr\n')
 })
 
-it.skipIf(process.platform === 'win32')('resolves chained command symlinks without expanding argument contents', async () => {
-  const f = fixture()
+it.skipIf(process.platform === 'win32').each(['darwin', 'linux'] as const)('resolves %s command symlinks without expanding arguments', async (platform) => {
+  const f = fixture(platform)
   const link = join(f.root, 'command-link')
   const command = join(f.root, 'dsh')
   symlinkSync(relative(f.root, f.command), link)

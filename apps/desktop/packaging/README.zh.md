@@ -15,6 +15,7 @@ description: "在本地或 Windows／macOS Actions 中生成 Desktop 安装包�
 - [选择打包方式](#choose-a-build)
 - [发布版本](#release-versions)
 - [配置与本地构建](#configuration-and-local-builds)
+- [Linux Mint DEB](#linux-mint-deb)
 - [Windows Actions 打包](#windows-actions)
 - [macOS 自托管打包](#macos-actions)
 - [未签名 Windows 测试安装包](#unsigned-windows-test-installer)
@@ -97,11 +98,24 @@ pnpm run package:desktop:mac:x64
 pnpm run package:desktop:win:x64
 ```
 
-macOS arm64 命令要求 Apple Silicon。macOS x64 命令可以在 Intel macOS 或带 Rosetta 的 Apple Silicon 上运行。Windows x64 命令要求 Windows x64。Linux 不是受支持的 Desktop 发布目标。
+macOS arm64 命令要求 Apple Silicon。macOS x64 命令可以在 Intel macOS 或带 Rosetta 的 Apple Silicon 上运行。Windows x64 命令要求 Windows x64。
 
 macOS 正式发布和本地未签名 DMG 都通过 [electron-builder 配置](../scripts/electron-builder-config.mjs)中的 `dmg.format: 'ULMO'` 使用 LZMA 压缩。[构建时补丁](../../../patches/app-builder-lib@26.17.0.patch)为固定版本 builder 的校验规则和 TypeScript 声明添加此格式。
 
 每个目标都在 `apps/desktop/.desktop-build/targets/<target>/` 下持有自己的打包输入、已准备运行时、包集合、dsh 依赖树、pnpm 准备状态、未打包应用、更新元数据和最终产物。Electron 归档缓存继续由 `.desktop-build/downloads` 共享，因为每个归档文件名都包含版本、平台和架构，并且在解包前经过验证。目标构建绝不读取其他目标的可变准备状态。
+
+<a id="linux-mint-deb"></a>
+
+## Linux Mint DEB
+
+在 Linux x64 上从仓库根目录执行以下命令。构建需要仓库要求的 Node.js 版本（含 Node-API 头文件）、pnpm、C/C++ 构建工具、Python 3 和网络访问。
+
+```sh
+pnpm install --frozen-lockfile
+pnpm run package:desktop:linux:x64
+```
+
+未签名的 `.deb` 输出到 `apps/desktop/.desktop-build/targets/linux-x64/unsigned-artifacts/`。用 `sudo apt install ./路径/文件名.deb` 安装以自动解析依赖，然后从应用菜单打开 **DeepSeek Harness**，或运行 `deepseek-harness`。这个本地目标不读取发布凭据，不参与官方发布或应用内自动更新。
 
 <a id="windows-actions"></a>
 

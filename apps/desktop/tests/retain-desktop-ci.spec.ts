@@ -125,6 +125,13 @@ it('rejects missing or ambiguous archival routing before packaging starts', () =
   }) })).toThrow('unique artifact routing label')
 })
 
+it('rejects Linux before resolving a publication route or retaining artifacts', async () => {
+  const env = { DSH_DESKTOP_TARGET_PLATFORM: 'linux', DSH_DESKTOP_TARGET_ARCH: 'x64' }
+  const unsupported = 'Linux is not a published Desktop release target'
+  expect(() => resolveDesktopRetentionRunner(env)).toThrow(unsupported)
+  await expect(retainDesktopCi(env)).rejects.toThrow(unsupported)
+})
+
 it.runIf(process.platform === 'darwin' || process.platform === 'win32').each([
   ['mac-arm64', 'notarized'], ['mac-x64', 'notarized'], ['mac-arm64', 'unnotarized'], ['mac-x64', 'unnotarized'],
 ] as const)('splits %s %s installers without changing retained publication inputs', async (target, qualification) => {

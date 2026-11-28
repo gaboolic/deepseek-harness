@@ -1,5 +1,8 @@
 import type { DesktopAutoUpdateTarget } from '@deepseek-ai/dsh-desktop-publisher/desktop-auto-update-environment.mjs'
 
+/** Build targets include Linux x64, which has no published update target. */
+export type DesktopBuildTarget = DesktopAutoUpdateTarget | 'linux-x64'
+
 /** Mutable target directories plus shared download and package caches. */
 export interface DesktopTargetBuildPaths {
   readonly root: string
@@ -29,15 +32,15 @@ export function resolveDesktopBuildTarget(
   env?: NodeJS.ProcessEnv,
   hostPlatform?: NodeJS.Platform,
   hostArch?: string,
-): DesktopAutoUpdateTarget
+): DesktopBuildTarget
 
 /**
- * Return the mutable preparation and artifact directories owned by one release target.
+ * Return the mutable preparation and artifact directories owned by one build target.
  * @param target - Supported Desktop target name.
  * @param environment - Packaging environment with an optional absolute cache directory.
  * @returns Target paths plus shared download and package caches.
  */
-export function desktopTargetBuildPaths(target: DesktopAutoUpdateTarget, environment?: NodeJS.ProcessEnv): DesktopTargetBuildPaths
+export function desktopTargetBuildPaths(target: DesktopBuildTarget, environment?: NodeJS.ProcessEnv): DesktopTargetBuildPaths
 
 /**
  * Return the platform and architecture of the payload one release target prepares.
@@ -49,6 +52,23 @@ export function desktopTargetPlatform(target: DesktopAutoUpdateTarget): {
   readonly platform: 'darwin' | 'win32'
   readonly arch: 'arm64' | 'x64'
 }
+/**
+ * Return the platform and architecture of the payload one build target prepares.
+ * @param target - Supported Desktop build target name.
+ * @returns Platform and architecture of the prepared payload.
+ */
+export function desktopTargetPlatform(target: DesktopBuildTarget): {
+  readonly platform: 'darwin' | 'win32' | 'linux'
+  readonly arch: 'arm64' | 'x64'
+}
+
+/**
+ * Resolve the executable extracted from the target's Electron distribution archive.
+ * @param directory - Root of the extracted Electron distribution.
+ * @param platform - Target operating system.
+ * @returns Electron executable used during runtime preparation.
+ */
+export function extractedDesktopElectron(directory: string, platform: ReturnType<typeof desktopTargetPlatform>['platform']): string
 
 /**
  * Resolve the paths owned by the target selected in a packaging environment.

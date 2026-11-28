@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { createElectronBuilderConfig } from '../scripts/electron-builder-config.mjs'
 import {
   desktopElectronBuilderArguments,
   desktopElectronBuilderEnvironment,
@@ -26,11 +27,30 @@ describe('desktop package target', () => {
   })
 
   it('rejects unsupported targets and hosts before building', () => {
-    expect(() => resolveDesktopPackageTarget('linux-x64', 'linux', 'x64')).toThrow(/unsupported target/u)
+    expect(() => resolveDesktopPackageTarget('linux-arm64', 'linux', 'arm64')).toThrow(/unsupported target/u)
+    expect(() => resolveDesktopPackageTarget('linux-x64', 'win32', 'x64')).toThrow(/Linux x64/u)
     expect(() => resolveDesktopPackageTarget('win-x64', 'darwin', 'arm64')).toThrow(/Windows x64/u)
     expect(() => resolveDesktopPackageTarget('mac-arm64', 'darwin', 'x64')).toThrow(/Apple Silicon/u)
     expect(() => resolveDesktopPackageTarget('mac-arm64', 'linux', 'arm64')).toThrow(/macOS/u)
     expect(() => resolveDesktopPackageTarget('mac-x64', 'darwin', 'ppc64')).toThrow(/Rosetta/u)
+  })
+
+  it('packages Linux x64 locally without opting into a release', () => {
+    const invocation = parseDesktopPackageInvocation([], 'linux', 'x64')
+    expect(invocation).toMatchObject({ target: { name: 'linux-x64', platform: 'linux', arch: 'x64' }, unsigned: true })
+    expect(desktopElectronBuilderArguments(invocation.target, false).slice(4)).toEqual(['--linux', '--x64', '--publish', 'never'])
+    expect(parseDesktopPackageInvocation(['--prepare-only'], 'linux', 'x64')).toMatchObject({ prepareOnly: true, unsigned: true })
+    expect(() => parseDesktopPackageInvocation(['--skip-notarization'], 'linux', 'x64')).toThrow(/requires a signed macOS build/u)
+  })
+
+  it('configures a Mint-compatible DEB with no embedded update policy', () => {
+    const config = createElectronBuilderConfig({
+      DSH_DESKTOP_APP_ID: 'com.deepseek.harness', DSH_DESKTOP_TARGET_PLATFORM: 'linux', DSH_DESKTOP_TARGET_ARCH: 'x64',
+    }, 'linux', 'x64')
+    expect(config).toMatchObject({ publish: null, linux: { target: ['deb'], executableName: 'deepseek-harness' } })
+    expect(config.extraMetadata).toHaveProperty('desktopName', 'deepseek-ai-dsh-desktop.desktop')
+    expect(config.extraMetadata).not.toHaveProperty('dshMandatoryUpdatePolicy')
+    expect(config.deb.depends).toContain('libasound2t64 | libasound2')
   })
 
   it('parses installer and unpacked-directory invocations', () => {

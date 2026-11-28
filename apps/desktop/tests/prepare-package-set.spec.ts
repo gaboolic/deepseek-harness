@@ -22,7 +22,7 @@ describe('desktop package-set selection', () => {
 
   it('does not select a packaging target when imported as a library', async () => {
     vi.stubEnv('DSH_DESKTOP_TARGET_PLATFORM', 'linux')
-    vi.stubEnv('DSH_DESKTOP_TARGET_ARCH', 'x64')
+    vi.stubEnv('DSH_DESKTOP_TARGET_ARCH', 'arm64')
     vi.resetModules()
     await expect(import('../scripts/prepare-package-set.ts')).resolves.toHaveProperty('prepareDesktopPackageSet')
   })
@@ -112,7 +112,7 @@ const targetManifests = () => new Map<string, PackedDesktopPackage>([
 ])
 
 it.each([
-  ['darwin', 'arm64', true], ['darwin', 'x64', true], ['win32', 'x64', false],
+  ['darwin', 'arm64', true], ['darwin', 'x64', true], ['win32', 'x64', false], ['linux', 'x64', false],
 ] as const)('selects the CUA native tarball for target %s/%s independently of the host', (platform, arch, included) => {
   const selected = selectDesktopPackageClosure(targetManifests(), { platform, arch }).map(entry => entry.manifest.name)
   expect(selected.includes(macProvider)).toBe(included)
@@ -137,7 +137,7 @@ it.each([{ os: 'darwin' }, { cpu: [42] }])('rejects malformed platform constrain
   expect(() => selectDesktopPackageClosure(packages, { platform: 'win32', arch: 'x64' })).toThrow(/has invalid/u)
 })
 
-it('copies no macOS tarball into the Windows package set', () => {
+it.each(['win32', 'linux'] as const)('copies no macOS tarball into the %s package set', (platform) => {
   const root = mkdtempSync(join(tmpdir(), 'desktop-platform-packages-'))
   onTestFinished(() => { rmSync(root, { recursive: true, force: true }) })
   const inputs = join(root, 'inputs')
@@ -156,7 +156,7 @@ it('copies no macOS tarball into the Windows package set', () => {
     execFileSync('tar', ['-czf', join(inputs, `${stem}.tgz`), '-C', join(folder, '..'), 'package'])
   }
   const output = join(root, 'output')
-  prepareDesktopPackageSet([inputs], output, { platform: 'win32', arch: 'x64' })
+  prepareDesktopPackageSet([inputs], output, { platform, arch: 'x64' })
   expect(readdirSync(join(output, DESKTOP_PACKAGES_DIR))).not.toContain('dsh-cua-macos.tgz')
   prepareDesktopPackageSet([inputs], output, { platform: 'darwin', arch: 'arm64' })
   expect(readFileSync(join(output, DESKTOP_PACKAGES_DIR, 'dsh-cua-macos.tgz')))

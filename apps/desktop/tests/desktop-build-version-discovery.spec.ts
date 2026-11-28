@@ -81,6 +81,13 @@ describe('desktop build version discovery', () => {
       .resolves.toBe(`${PRERELEASE}.${DATE}.5`)
   })
 
+  it('numbers Linux DEBs locally without consulting the release bucket', async () => {
+    const artifactsRoot = await artifactsWith([`deepseek-harness-${PRERELEASE}.${DATE}.2-linux-amd64-unsigned.deb`])
+    await expect(suggestDesktopBuildVersion({
+      productVersion: PRERELEASE, target: 'linux-x64', environment: { DSH_DESKTOP_AUTO_UPDATE_ENV: 'unused' }, date: DATE, artifactsRoot,
+    })).resolves.toBe(`${PRERELEASE}.${DATE}.3`)
+  })
+
   it('counts unsigned Windows artifacts written under their own suffix', async () => {
     const artifactsRoot = await artifactsWith([
       `deepseek-harness-${PRERELEASE}.${DATE}.2-win-x64-unsigned.exe`,
