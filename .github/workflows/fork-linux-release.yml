@@ -1,0 +1,135 @@
+name: Fork · Sync upstream and release Linux DEB
+
+on:
+  schedule:
+    - cron: '23 * * * *'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Published upstream dsh-v tag (blank finds the next unmirrored release)
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: fork-linux-upstream-release
+  cancel-in-progress: false
+
+jobs:
+  prepare:
+    if: github.repository == 'gaboolic/deepseek-harness' && github.ref_name == github.event.repository.default_branch
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    outputs:
+      tag: ${{ steps.prepare.outputs.tag }}
+      commit: ${{ steps.prepare.outputs.commit }}
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          fetch-depth: 0
+          fetch-tags: false
+          persist-credentials: false
+      - id: prepare
+        name: Merge upstream and select a published release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          FORK_SYNC_SSH_KEY: ${{ secrets.FORK_SYNC_SSH_KEY }}
+          REQUESTED_TAG: ${{ inputs.tag }}
+          FORK_DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: bash .github/fork-release/prepare.sh
+
+  build:
+    if: needs.prepare.outputs.tag != ''
+    needs: prepare
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          ref: ${{ needs.prepare.outputs.commit }}
+          persist-credentials: false
+      - uses: pnpm/action-setup@v5.0.0
+      - uses: actions/setup-node@v7.0.0
+        with:
+          node-version: 24.22.3
+          cache: pnpm
+      - name: Install Linux desktop build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential libasound2t64 libgbm1 libgtk-3-0t64 libnotify4 libnss3 libsecret-1-0 libxss1 libxtst6 xdg-utils xz-utils
+          pnpm install --frozen-lockfile
+      - name: Build and check the Linux DEB
+        env:
+          TAG: ${{ needs.prepare.outputs.tag }}
+          DSH_TELEMETRY_DISABLED: '1'
+        run: |
+          set -euo pipefail
+          version=${TAG#dsh-v}
+          test "$(node -p 'require("./package.json").version')" = "$version"
+          pnpm run package:desktop:linux:x64:local
+          bash .github/fork-release/package-deb.sh
+          name="deepseek-harness-$version-linux-amd64-unsigned.deb"
+          deb="apps/desktop/.desktop-build/targets/linux-x64/unsigned-artifacts/$name"
+          test "$(dpkg-deb -f "$deb" Package)" = deepseek-harness
+          test "$(dpkg-deb -f "$deb" Architecture)" = amd64
+          dpkg-deb --fsys-tarfile "$deb" | tar -tvf - './opt/deepseek-harness/Harness.AppImage' './usr/share/applications/deepseek-harness.desktop' |
+            awk 'substr($1,8,1)!="r" {bad=1} END {exit bad||NR!=2}'
+          mkdir release-output
+          cp "$deb" "$deb.sha256" release-output/
+          (cd release-output && sha256sum -c "$name.sha256")
+      - uses: actions/upload-artifact@v7.0.1
+        with:
+          name: linux-deb
+          path: release-output/*
+          if-no-files-found: error
+          retention-days: 3
+
+  publish:
+    needs: [prepare, build]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8.0.1
+        with:
+          name: linux-deb
+      - name: Publish the fork release
+        env:
+          GH_TOKEN: ${{ secrets.FORK_RELEASE_TOKEN || github.token }}
+          TAG: ${{ needs.prepare.outputs.tag }}
+          COMMIT: ${{ needs.prepare.outputs.commit }}
+        run: |
+          set -euo pipefail
+          name="deepseek-harness-${TAG#dsh-v}-linux-amd64-unsigned.deb"
+          sha256sum --check "$name.sha256"
+          upstream=$(gh api "repos/deepseek-ai/deepseek-harness/releases/tags/$TAG")
+          jq -e --arg tag "$TAG" '.tag_name == $tag and .draft == false and .published_at != null' <<< "$upstream" >/dev/null
+          flags=()
+          if jq -e '.prerelease' <<< "$upstream" >/dev/null; then flags+=(--prerelease); fi
+          notes=$(mktemp)
+          printf '%s\n\n%s\n\n%s\n' "Upstream release: https://github.com/deepseek-ai/deepseek-harness/releases/tag/$TAG" \
+            'This fork adds an unsigned AppImage-based Linux amd64 DEB for Linux Mint / Ubuntu. Install with `sudo apt install ./<package>.deb`.' \
+            '<!-- fork-linux-deb -->' > "$notes"
+          refs=$(git ls-remote "https://github.com/$GITHUB_REPOSITORY.git" "refs/tags/$TAG" "refs/tags/$TAG^{}")
+          if [[ -z "$refs" ]]; then
+            gh api --method POST "repos/$GITHUB_REPOSITORY/git/refs" -f ref="refs/tags/$TAG" -f sha="$COMMIT" >/dev/null
+          else
+            target=$(awk -v tag="refs/tags/$TAG" '$2==tag {plain=$1} $2==tag "^{}" {peeled=$1} END {print (peeled ? peeled : plain)}' <<< "$refs")
+            test "$target" = "$COMMIT" || { echo '::error::Existing fork tag points to a different commit; not replacing it.'; exit 1; }
+          fi
+          existing=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" | jq -sc --arg tag "$TAG" '[.[][] | select(.tag_name == $tag)] | first // empty')
+          if [[ -z "$existing" ]]; then
+            gh release create "$TAG" --draft --repo "$GITHUB_REPOSITORY" --verify-tag \
+              --title "$TAG · Linux amd64" --notes-file "$notes" "${flags[@]}"
+          else
+            jq -e '.draft == true and ((.body // "") | contains("<!-- fork-linux-deb -->"))' <<< "$existing" >/dev/null || {
+              echo '::error::Existing fork release is not an automation-owned draft; not replacing it.'
+              exit 1
+            }
+          fi
+          gh release upload "$TAG" "$name" "$name.sha256" --repo "$GITHUB_REPOSITORY" --clobber
+          gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --draft=false
